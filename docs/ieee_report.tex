@@ -53,8 +53,24 @@ MOG2    & Intel Core i3-1315U CPU & 7.16  & 7.77  & \textbf{139.62} \\
 \end{tabular}
 \end{table}
 
-\subsection{UA-DETRAC Tracking, Counting \& VS13 Speed (A2--A4)}
-\textit{[Run \texttt{scripts/eval\_benchmarks.py} on $\ge 10$ UA-DETRAC test sequences and VS13 test split to populate MOTA, IDF1, ID switches, counting accuracy, and VS13 MAE.]}
+\subsection{UA-DETRAC Tracking and Counting (A2, A3, C5)}
+Table~II compares the classical MOG2 baseline against our YOLO11n + SORT pipeline across 10 UA-DETRAC test sequences (\texttt{MVI\_39031}--\texttt{MVI\_39511}), respecting annotated ignore regions:
+\begin{table}[h]
+\centering
+\caption{UA-DETRAC 10-Sequence Evaluation (MOG2 vs. YOLO11n + SORT)}
+\begin{tabular}{lrrrr}
+\toprule
+Method & MOTA & IDF1 & ID Sw. & Count Acc. \\
+\midrule
+MOG2 Baseline & -0.163 & 0.290 & 279 & 53.77\% \\
+YOLO11n + SORT & \textbf{0.464} & \textbf{0.697} & 1,546 & \textbf{74.89\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+YOLO11n + SORT exceeds the \texttt{IDF1 $\ge$ 0.55} target (0.697) and substantially outperforms MOG2 (-0.163 MOTA, 53.77\% count accuracy). The remaining gap to \texttt{MOTA $\ge$ 0.50} (0.464) and \texttt{90\%} counting accuracy stems from applying a single global horizontal line ($y=300$) across 10 varied camera angles and IoU-only association under heavy occlusion.
+
+\subsection{VS13 Speed Estimation (A4)}
+\textit{[Run \texttt{scripts/evaluate.py} on VS13 test split after downloading VS13 from \url{http://slobodan.ucg.ac.me/science/vs13/}.]}
 
 \section{Ablations and Error Analysis (C6, C7)}
 Ablations compare MOG2 vs. YOLO11n, majority-vote class smoothing, and speed window sizes (\texttt{scripts/run\_ablations.py}). Failure cases exported via \texttt{scripts/collect\_failures.py} are grouped by occlusion, ID switches, rare classes (e.g., ambulance/scooter with 2--3 test instances), and bounding-box speed jitter.

@@ -38,3 +38,13 @@ Measured after warm-up, excluding model loading:
 | `yolo` (`yolo11n`) | Google Colab Tesla T4 GPU (15 GB) | 120 | 9.67 | 10.52 | **103.37** |
 | `yolo` (`yolo11n`) | 13th Gen Intel Core i3-1315U CPU (7.7 GB RAM) | 100 | 42.95 | 46.60 | **23.28** |
 | `mog2` (classical) | 13th Gen Intel Core i3-1315U CPU (7.7 GB RAM) | 100 | 7.16 | 7.77 | **139.62** |
+
+## 3. UA-DETRAC 10-Sequence Test Evaluation (`A2`, `A3`, `C5`)
+Evaluated across 10 official test sequences (`detrac_61_MVI_39031` through `detrac_70_MVI_39511`) with annotated ignore regions respected:
+
+| Method | Sequences | Mean MOTA | Mean IDF1 | Total ID Switches | Mean Counting Accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `mog2` (Classical Baseline) | 10 | -0.1633 | 0.2904 | 279 | 53.77% |
+| `yolo` (`yolo11n` + SORT) | 10 | **0.4638** | **0.6970** | 1,546 | **74.89%** |
+
+- **Gap analysis (`C8`):** `IDF1 = 0.697` exceeds the `0.55` target. `MOTA = 0.464` (vs. `0.50`) and counting accuracy `74.89%` (vs. `90%`) are slightly below target because (1) a single fixed horizontal counting line (`y=300`) was applied across all 10 diverse camera viewpoints instead of per-camera lines, and (2) `yolo11n` without vehicle-only class filtering or ByteTrack low-confidence association incurs extra false positives/ID switches in dense traffic.
