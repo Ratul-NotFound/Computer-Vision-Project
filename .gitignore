@@ -1,7 +1,7 @@
 # Datasets & outputs (C14: never commit dataset images/videos)
-data/
-runs/
-weights/
+/data/
+/runs/
+/weights/
 *.pt
 *.onnx
 *.mp4
