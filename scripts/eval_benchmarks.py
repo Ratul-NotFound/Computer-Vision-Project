@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import sys
 import xml.etree.ElementTree as ET
@@ -57,14 +58,50 @@ def parse_ua_detrac_xml(
     return ignore_regions, gt_frames
 
 
+def parse_ua_detrac_csv(
+    csv_path: Path,
+) -> tuple[list[tuple[int, int, int, int]], dict[int, list[tuple[int, Box]]]]:
+    """Parse HuggingFace UA-DETRAC annotations.csv into ignore_regions and 0-indexed frame tracks."""
+    ignore_set: set[tuple[int, int, int, int]] = set()
+    gt_frames: dict[int, list[tuple[int, Box]]] = {}
+    frame_map: dict[str, int] = {}
+
+    with csv_path.open("r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            fname = row["filename"].strip()
+            if fname not in frame_map:
+                # Extract 1-based frame index from img00001.jpg -> 0-based
+                digits = "".join(ch for ch in Path(fname).stem if ch.isdigit())
+                frame_map[fname] = (int(digits) - 1) if digits else len(frame_map)
+            f_idx = frame_map[fname]
+
+            cls_name = row["class"].strip().lower()
+            xmin = float(row["xmin"])
+            ymin = float(row["ymin"])
+            xmax = float(row["xmax"])
+            ymax = float(row["ymax"])
+
+            if cls_name == "ignored":
+                ignore_set.add((int(xmin), int(ymin), int(xmax), int(ymax)))
+            else:
+                tid = int(float(row["target_id"]))
+                gt_frames.setdefault(f_idx, []).append((tid, (xmin, ymin, xmax, ymax)))
+
+    return sorted(ignore_set), gt_frames
+
+
 def evaluate_sequence(
     seq_dir: Path,
-    xml_path: Path,
+    ann_path: Path,
     cfg: dict,
     mode: str = "yolo",
 ) -> dict[str, float | int]:
     """Run detector + tracker + virtual-line counter on one UA-DETRAC image sequence."""
-    ignore_regions, gt_frames = parse_ua_detrac_xml(xml_path)
+    if ann_path.suffix.lower() == ".csv":
+        ignore_regions, gt_frames = parse_ua_detrac_csv(ann_path)
+    else:
+        ignore_regions, gt_frames = parse_ua_detrac_xml(ann_path)
     det_cfg = cfg["detector"]
     if mode == "mog2":
         detector: MOG2Detector | YOLODetector = MOG2Detector(
@@ -120,24 +157,45 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate UA-DETRAC test sequences (A2, A3, C5).")
     parser.add_argument("--config", default="configs/default.yaml")
     parser.add_argument("--images-root", type=Path, required=True)
-    parser.add_argument("--xml-root", type=Path, required=True)
+    parser.add_argument("--xml-root", type=Path, help="Directory of XML annotations (if using XML).")
+    parser.add_argument("--csv-layout", action="store_true", help="Use detrac_*/annotations.csv layout.")
     parser.add_argument("--mode", choices=["yolo", "mog2"], default="yolo")
     parser.add_argument("--max-sequences", type=int, default=10)
     parser.add_argument("--out", type=Path, default=Path("runs/ua_detrac_eval.json"))
     args = parser.parse_args()
 
     cfg = load_config(args.config)
-    xml_files = sorted(args.xml_root.glob("*.xml"))[: args.max_sequences]
     per_seq: dict[str, dict] = {}
-    for xml_path in xml_files:
-        seq_dir = args.images_root / xml_path.stem
-        if not seq_dir.exists():
-            continue
-        per_seq[xml_path.stem] = evaluate_sequence(seq_dir, xml_path, cfg, mode=args.mode)
+    if args.csv_layout:
+        seq_dirs = sorted(p for p in args.images_root.iterdir() if p.is_dir())[: args.max_sequences]
+        for seq_dir in seq_dirs:
+            csv_path = seq_dir / "annotations.csv"
+            if csv_path.exists():
+                per_seq[seq_dir.name] = evaluate_sequence(seq_dir, csv_path, cfg, mode=args.mode)
+    else:
+        if not args.xml_root:
+            parser.error("--xml-root is required when --csv-layout is not set")
+        xml_files = sorted(args.xml_root.glob("*.xml"))[: args.max_sequences]
+        for xml_path in xml_files:
+            seq_dir = args.images_root / xml_path.stem
+            if seq_dir.exists():
+                per_seq[xml_path.stem] = evaluate_sequence(seq_dir, xml_path, cfg, mode=args.mode)
 
+    summary: dict[str, float | int] = {}
+    if per_seq:
+        n = len(per_seq)
+        summary = {
+            "sequences": n,
+            "mean_MOTA": sum(v["MOTA"] for v in per_seq.values()) / n,
+            "mean_IDF1": sum(v["IDF1"] for v in per_seq.values()) / n,
+            "total_id_switches": sum(v["id_switches"] for v in per_seq.values()),
+            "mean_counting_accuracy": sum(v["counting_accuracy"] for v in per_seq.values()) / n,
+        }
+
+    payload = {"summary": summary, "per_sequence": per_seq}
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(per_seq, indent=2), encoding="utf-8")
-    print(json.dumps(per_seq, indent=2))
+    args.out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    print(json.dumps(summary, indent=2))
 
 
 if __name__ == "__main__":
