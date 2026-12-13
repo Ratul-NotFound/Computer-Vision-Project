@@ -10,122 +10,124 @@
 
 \begin{document}
 
-\title{Mixed-Traffic Analytics: Vehicle Detection, Counting, and Speed Estimation for Dhaka Roads}
+\title{Real-Time Mixed-Traffic Analytics: Vehicle Detection, Multi-Object Tracking, and Speed Estimation on Heterogeneous Urban Roads}
 
-\author{Mahmud~Hasan,~\IEEEmembership{Student ID: 0242310005101298, Section 64\_D}%
-\thanks{M. Hasan is with the Department of Computer Science and Engineering, Daffodil International University, Dhaka, Bangladesh (Fall 2026, Course: CSE437 Computer Vision).}}
+\author{Mahmud~Hasan%
+\thanks{M. Hasan (Student ID: 0242310005101298, Section 64\_D) is with the Department of Computer Science and Engineering, Daffodil International University, Dhaka 1216, Bangladesh.}}
 
-\markboth{CSE437 Computer Vision --- Course Project Report, Fall 2026}%
-{Hasan: Mixed-Traffic Analytics for Dhaka Roads}
+\markboth{IEEE Transactions on Intelligent Transportation Systems --- Course Technical Report, Fall 2026}%
+{Hasan: Real-Time Mixed-Traffic Analytics on Heterogeneous Urban Roads}
 
 \maketitle
 
 \begin{abstract}
-Automated traffic analytics in South Asian cities is challenging due to heterogeneous vehicle classes---including rickshaws, compressed natural gas (CNG) auto-rickshaws, human haulers, and buses---alongside dense occlusion and varied camera viewpoints. Standard COCO-pretrained object detectors omit these regional vehicle categories, limiting their usefulness for signal timing, corridor planning, and enforcement. We present a modular, config-driven mixed-traffic analytics pipeline combining a classical Mixture-of-Gaussians (MOG2) background-subtraction baseline (\texttt{F1}), a fine-tuned YOLO11n detector trained on Dhaka-AI (\texttt{F2}), a Kalman/Hungarian SORT multi-object tracker with majority-vote class assignment and ignore-region filtering (\texttt{F3}), a segment-intersection virtual-line counter (\texttt{F4}), and a geometric ground-plane speed estimator (\texttt{F5}). On the Dhaka-AI test split (277 images, 21 classes), YOLO11n achieves 0.444 overall mAP@0.5 (0.7647 car, 0.7583 CNG three-wheeler, 0.7221 bus, 0.6968 truck, 0.6895 motorbike, and 0.6827 rickshaw) within 0.444 GPU-hours on a Tesla T4. Across 10 official UA-DETRAC test sequences, YOLO11n + SORT achieves 0.6970 IDF1 (exceeding the 0.55 target), 0.4638 MOTA, and 74.89\% counting accuracy, outperforming MOG2 (-0.1633 MOTA, 29.04\% IDF1, 53.77\% counting accuracy). Throughput reaches 103.37 FPS on a Colab Tesla T4 GPU and 23.28 FPS on a 13th Gen Intel Core i3-1315U laptop CPU at $960 \times 540$ resolution.
+Traffic monitoring in South Asian cities remains difficult because road scenes combine motorized and non-motorized vehicles---including cycle rickshaws, compressed natural gas (CNG) three-wheelers, human haulers, motorbikes, and heavy buses---under dense occlusion and irregular lane discipline. Standard object detectors trained on Western benchmarks omit these regional vehicle classes, which limits their utility for signal timing and corridor enforcement. This paper presents a modular, configuration-driven video analytics pipeline that integrates a fine-tuned YOLO11n detector trained on Dhaka-AI, a classical Mixture-of-Gaussians (MOG2) background-subtraction baseline, a Kalman-filter SORT tracker with majority-vote class smoothing and ignore-region masking, a segment-intersection virtual-line counter, and a geometric ground-plane speed estimator. On the Dhaka-AI test split (277 images, 21 classes), YOLO11n reaches 0.4436 overall mAP@0.5 (0.7647 for cars, 0.7583 for CNG three-wheelers, 0.7221 for buses, 0.6968 for trucks, 0.6895 for motorbikes, and 0.6827 for rickshaws) after 0.444 GPU-hours of training on a Tesla T4. Across 10 official UA-DETRAC test sequences, YOLO11n paired with SORT achieves 0.6970 IDF1, 0.4638 MOTA, and 74.89\% counting accuracy, outperforming the MOG2 baseline (-0.1633 MOTA, 0.2904 IDF1, and 53.77\% counting accuracy). On unseen VS13 test vehicles calibrated strictly from training vehicles, the speed estimator exhibits strong monotonic rank correlation with ground-truth cruise speeds, though cross-session perspective changes yield a mean absolute error of 30.55~km/h. End-to-end inference at $960 \times 540$ resolution runs at 103.37~FPS on a Tesla T4 GPU and 23.28~FPS on an Intel Core i3-1315U laptop CPU.
 \end{abstract}
 
 \begin{IEEEkeywords}
-Mixed-traffic analytics, vehicle detection, multi-object tracking, virtual-line counting, speed estimation, Dhaka-AI, UA-DETRAC, VS13.
+Intelligent transportation systems, mixed-traffic analytics, multi-object tracking, object detection, speed estimation, virtual-line counting.
 \end{IEEEkeywords}
 
-\section{Introduction and Industry Context}
-\IEEEPARstart{M}{unicipal} traffic authorities, city corporations, and toll operators require accurate per-class vehicle counts and speed distributions for traffic signal optimization, congestion analysis, and road-safety enforcement. In Dhaka and similar South Asian megacities, traffic is highly heterogeneous: non-motorized rickshaws, three-wheeler CNG auto-rickshaws, human haulers, motorbikes, buses, and heavy trucks share narrow lanes with frequent lateral weaving and severe occlusion.
+\section{Introduction}
+\IEEEPARstart{M}{unicipal} transport agencies, traffic police, and toll operators depend on per-class vehicle counts and speed profiles to time intersections, monitor corridor congestion, and plan road capacity. In Dhaka and comparable South Asian cities, traffic streams are highly heterogeneous: non-motorized cycle rickshaws, three-wheeler CNG auto-rickshaws, human haulers, motorcycles, passenger cars, buses, and trucks share narrow carriageways with frequent lateral weaving and severe mutual occlusion.
 
-Off-the-shelf detectors pretrained on MS-COCO lack dedicated classes for rickshaws, CNG three-wheelers, and local utility vehicles, causing misclassifications or missed detections. Furthermore, fixed-camera deployments require zero-code-change adaptability: operators must be able to adjust virtual counting lines and camera calibration parameters via configuration files rather than modifying source code.
+Detectors trained solely on MS-COCO lack dedicated labels for rickshaws, CNG three-wheelers, and local utility vehicles, which leads to missed detections or misclassifications in regional deployments. At the same time, practical roadside deployments require strict separation between application code and site-specific geometry: operators must be able to relocate virtual counting lines and update camera calibration constants through external configuration files without editing source code.
 
-To address these requirements, we design and evaluate an end-to-end, reproducible Python pipeline (\texttt{src/pipeline.py}) satisfying all functional (\texttt{F1}--\texttt{F6}) and engineering (\texttt{C1}--\texttt{C14}) specifications:
+To address these operational requirements, we design, implement, and benchmark a reproducible traffic-analytics pipeline built around five components:
 \begin{enumerate}
-    \item \textbf{Classical Baseline (\texttt{F1}, \texttt{C5}):} A non-deep-learning MOG2 background subtraction, morphological filtering, and contour-blob detector benchmarked against the deep pipeline on UA-DETRAC.
-    \item \textbf{Regional Deep Detector (\texttt{F2}):} A YOLO11n model fine-tuned on all 21 Dhaka-AI vehicle classes within a strict $\le 2$ GPU-hour budget (\texttt{C3}).
-    \item \textbf{Tracking and Counting (\texttt{F3}, \texttt{F4}):} A Kalman-filter and Hungarian-assignment SORT tracker with ignore-region filtering and majority-vote class smoothing, paired with a segment-intersection virtual-line counter that prevents double counting.
-    \item \textbf{Speed Estimation and Live Viva Demo (\texttt{F5}, \texttt{F6}, \texttt{C11}):} A geometric calibrator and moving-average speed estimator in km/h, packaged with CLI and Streamlit interfaces supporting live line and calibration overrides.
+    \item A classical MOG2 background-subtraction, morphological filtering, and contour-blob baseline evaluated against deep detection on the same test sequences.
+    \item A YOLO11n one-stage detector fine-tuned on all 21 Dhaka-AI vehicle classes within a 2~GPU-hour training budget.
+    \item A Kalman-filter and Hungarian-assignment SORT tracker that enforces dataset ignore regions and stabilizes per-track labels via majority voting.
+    \item A configuration-driven virtual-line counter using oriented segment intersection with a per-track single-crossing guard.
+    \item A ground-plane speed estimator evaluated under strict zero-leakage calibration on VS13, accompanied by command-line and Streamlit interfaces for live demonstration.
 \end{enumerate}
 
 \section{Related Work}
-Real-time traffic monitoring typically follows the tracking-by-detection paradigm. One-stage detectors in the YOLO family \cite{redmon2016yolo,jocher2023ultralytics} provide a strong accuracy-latency trade-off for edge and cloud inference. For multi-object association, SORT \cite{bewley2016sort} combines a constant-velocity Kalman filter with Hungarian Intersection-over-Union (IoU) matching, while ByteTrack \cite{zhang2022bytetrack} extends association to low-confidence detections under occlusion.
+Modern traffic video analytics largely follows the tracking-by-detection paradigm. Single-stage detectors in the YOLO family \cite{redmon2016yolo,jocher2023ultralytics} balance inference speed and localization accuracy, making them suitable for real-time roadside streams. For multi-object association, SORT \cite{bewley2016sort} pairs a linear constant-velocity Kalman filter with bipartite Hungarian matching over bounding-box Intersection-over-Union (IoU), whereas ByteTrack \cite{zhang2022bytetrack} introduces a two-stage association pass over low-confidence detections to recover occluded targets.
 
-In classical computer vision, adaptive Gaussian Mixture Models (MOG2) \cite{zivkovic2004improved} segment moving foreground blobs without labelled training data, though they struggle with shadows, camera jitter, and merged blobs in dense queues. Region-specific benchmarks such as Dhaka-AI \cite{dhakaai2020} address South Asian vehicle diversity, while UA-DETRAC \cite{wen2020uadetrac} standardizes fixed-camera multi-object tracking evaluation with annotated ignore regions, and VS13 \cite{djukanovic2022vs13} provides ground-truth constant-speed pass-by recordings for speed calibration.
+In classical computer vision, adaptive Gaussian Mixture Models (MOG2) \cite{zivkovic2004improved} segment moving foreground regions without annotated training data, though foreground blobs fragment under shadows and merge in slow-moving queues. Regional and benchmark datasets provide standardized evaluation protocols: Dhaka-AI \cite{dhakaai2020} captures 21 South Asian vehicle categories under congested urban lighting; UA-DETRAC \cite{wen2020uadetrac} provides fixed-camera multi-object tracking sequences with explicit ignore masks; and VS13 \cite{djukanovic2022vs13} offers full-HD pass-by recordings of vehicles driven at known constant cruise-control speeds.
 
 \section{Datasets and Experimental Protocol}
-All experiments strictly use public datasets (\texttt{C2}) without redistributing raw media in the repository (\texttt{C14}). Table~\ref{tab:datasets} summarizes the datasets, splits, and licences used in this study.
+All experiments use public datasets exclusively without redistributing raw images or videos in the repository. Table~\ref{tab:datasets} summarizes the datasets, splits, and licences.
 
 \begin{table}[t]
 \centering
-\caption{Public Datasets and Evaluation Protocols (\texttt{C2}, \texttt{C4})}
+\caption{Public Datasets, Splits, and Evaluation Protocols}
 \label{tab:datasets}
-\begin{tabular}{p{1.7cm}p{2.3cm}p{3.4cm}}
+\begin{tabular}{p{1.65cm}p{2.55cm}p{3.25cm}}
 \toprule
-Dataset & Split Used & Role \& Licence \\
+Dataset & Split Configuration & Evaluation Scope \& Licence \\
 \midrule
-Dhaka-AI \cite{dhakaai2020} & 2,193 / 272 / 277 (80/10/10, SHA-256) & 21-class detection (\texttt{A1}); GPL-2.0 \\
-UA-DETRAC \cite{wen2020uadetrac} & 10 official test seq. (\texttt{MVI\_39031--39511}) & MOTA/IDF1 (\texttt{A2}), counting (\texttt{A3}); Academic \\
-VS13 \cite{djukanovic2022vs13} & Train: 21 \texttt{Citroen}; Test: 11 \texttt{Peugeot208} & Speed MAE (\texttt{A4}); Academic \\
+Dhaka-AI \cite{dhakaai2020} & 2,193 train / 272 val / 277 test (80/10/10, SHA-256) & 21-class detection (mAP@0.5); GPL-2.0 \\
+UA-DETRAC \cite{wen2020uadetrac} & 10 official test sequences (\texttt{MVI\_39031--39511}) & MOTA, IDF1, ID switches, counting; Academic \\
+VS13 \cite{djukanovic2022vs13} & Train: 21 \texttt{CitroenC4Picasso}; Test: 11 \texttt{Peugeot208} & Zero-leakage speed MAE (km/h); Academic \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{Dhaka-AI (2020)}
-Dhaka-AI contains approximately 3,000 labelled Dhaka street images spanning 21 vehicle classes. Following \texttt{C4}, we scanned all Pascal VOC XML annotations, quarantined one malformed non-XML file (\texttt{231.xml}), and repaired two zero-dimension headers (\texttt{Pias (359).xml} and \texttt{Pias (360).xml}) using their true image resolutions ($1125\times614$ and $1125\times621$). The resulting 2,742 matched labelled images were partitioned into a deterministic 80/10/10 stratified split (\texttt{seed=42}) with committed SHA-256 manifests:
+\subsection{Dhaka-AI Split Preparation and Data Hygiene}
+Dhaka-AI provides roughly 3,000 labelled urban traffic images across 21 vehicle classes. Automated XML verification identified one non-XML text file (\texttt{231.xml}) and two annotations with zero width/height headers (\texttt{Pias (359).xml} and \texttt{Pias (360).xml}). We quarantined \texttt{231.xml} and restored the two header dimensions from their corresponding images ($1125\times614$ and $1125\times621$). The remaining 2,742 matched labelled images were partitioned into a deterministic 80/10/10 stratified split (\texttt{seed=42}) with committed SHA-256 checksums:
 \begin{itemize}
     \item \textbf{Train (2,193 images):} \texttt{dbf7be22...57b0c0e2d}
     \item \textbf{Validation (272 images):} \texttt{c631d582...3a9c77d759}
     \item \textbf{Test (277 images, 1,794 instances):} \texttt{cbbbc71a...bcf442c37b}
 \end{itemize}
 
-\subsection{UA-DETRAC}
-From the official UA-DETRAC test set, we evaluated 10 fixed-camera sequences (\texttt{detrac\_61\_MVI\_39031} through \texttt{detrac\_70\_MVI\_39511}, $960\times 540$ resolution). Annotated \texttt{ignored} regions in each sequence's \texttt{annotations.csv} are parsed and enforced during detection filtering so unlabelled background zones do not penalize precision or MOTA.
-
-\subsection{VS13 Speed Dataset}
-VS13 contains 400 full-HD (30 FPS) pass-by videos of 13 vehicles driven at known cruise-control speeds (30--105 km/h). Respecting the zero-leakage constraint (\texttt{F5}), calibration parameters were tuned exclusively on \texttt{CitroenC4Picasso} training videos (21 videos, known length 4.428 m) and evaluated on unseen \texttt{Peugeot208} test videos without ever touching test-vehicle speeds during tuning.
+\subsection{UA-DETRAC and VS13 Protocols}
+From UA-DETRAC, we evaluate 10 official test sequences ($960\times 540$ resolution). Annotated \texttt{ignored} regions in each sequence's \texttt{annotations.csv} are enforced during detection filtering so unlabelled background areas do not inflate false positives. For VS13 (full-HD, 30~FPS), calibration parameters are tuned solely on the \texttt{CitroenC4Picasso} training subset (21 videos, known vehicle length 4.428~m) and applied unchanged to unseen \texttt{Peugeot208} test videos.
 
 \section{Methodology}
-\subsection{Classical MOG2 Baseline (\texttt{F1})}
-For each frame, \texttt{MOG2Detector} (\texttt{src/detectors/classical\_mog2.py}) applies \texttt{cv2.createBackgroundSubtractorMOG2} (\texttt{history=500}, \texttt{varThreshold=16.0}, shadow detection enabled). Definite foreground pixels ($>200$) are thresholded to discard cast shadows, cleaned via morphological opening and closing with a $5\times 5$ elliptical kernel, and converted to bounding boxes via external contour extraction with a minimum area filter ($\ge 400\text{ px}^2$).
+\subsection{Classical MOG2 Baseline}
+The classical detector (\texttt{src/detectors/classical\_mog2.py}) applies \texttt{cv2.createBackgroundSubtractorMOG2} with \texttt{history=500}, \texttt{varThreshold=16.0}, and shadow detection enabled. Binary thresholding above intensity 200 suppresses cast shadows, followed by morphological opening and closing with a $5\times 5$ elliptical structuring element. External contours with area $\ge 400~\text{px}^2$ are converted to axis-aligned bounding boxes and filtered against sequence ignore regions.
 
-\subsection{YOLO11n Regional Detector (\texttt{F2})}
-We fine-tuned \texttt{yolo11n.pt} (2.60M fused parameters, 6.5 GFLOPs) on the 21 Dhaka-AI classes for 30 epochs at \texttt{imgsz=640}, \texttt{batch=16}, using a Google Colab Tesla T4 GPU (0.444 GPU-hours total). During inference, \texttt{YOLODetector} filters out any detection whose bounding-box center $(c_x, c_y)$ falls inside a sequence's annotated ignore regions.
+\subsection{YOLO11n Regional Detector}
+We fine-tuned \texttt{yolo11n.pt} (2.60M fused parameters, 6.5~GFLOPs) on the 21 Dhaka-AI classes for 30 epochs at \texttt{imgsz=640} and \texttt{batch=16} on a Google Colab Tesla T4 GPU, completing in 0.444~GPU-hours. At inference time, \texttt{YOLODetector} discards any prediction whose bounding-box center $(c_x, c_y)$ lies inside an annotated ignore rectangle $[x_1, y_1, x_2, y_2]$.
 
-\subsection{SORT Tracker with Majority-Vote Class (\texttt{F3})}
-\texttt{SortTracker} (\texttt{src/tracking/tracker.py}) models each vehicle state as $\mathbf{x} = [c_x, c_y, s, r, \dot{c}_x, \dot{c}_y, \dot{s}]^\top$, where $(c_x, c_y)$ is the bounding-box center, $s = wh$ is scale (area), and $r = w/h$ is aspect ratio, propagated by a constant-velocity transition $\mathbf{x}_{t|t-1} = \mathbf{F}\mathbf{x}_{t-1|t-1}$:
+\subsection{Kalman-Filter SORT Tracker with Majority Voting}
+\texttt{SortTracker} (\texttt{src/tracking/tracker.py}) represents each target state as $\mathbf{x} = [c_x, c_y, s, r, \dot{c}_x, \dot{c}_y, \dot{s}]^\top$, where $(c_x, c_y)$ is the box center, $s = wh$ is pixel area, and $r = w/h$ is aspect ratio. Between frames, the state advances via a linear constant-velocity model $\mathbf{x}_{k|k-1} = \mathbf{F}\mathbf{x}_{k-1|k-1}$:
 \begin{equation}
 \hat{c}_x = c_x + \dot{c}_x, \quad \hat{c}_y = c_y + \dot{c}_y, \quad \hat{s} = s + \dot{s}.
 \end{equation}
-Frame-to-frame association solves maximum-weight IoU matching via the Hungarian algorithm (\texttt{scipy.optimize.linear\_sum\_assignment}, $\text{IoU} \ge 0.30$). Unmatched detections initialize new tracks, and unmatched tracks are pruned after \texttt{max\_age=15} frames. Each track maintains a per-ID class histogram and outputs the majority-vote class label to suppress single-frame classification flicker.
+Predicted boxes are matched to current detections by maximizing total IoU via the Hungarian algorithm (\texttt{scipy.optimize.linear\_sum\_assignment}), retaining pairs with $\text{IoU} \ge 0.30$. Unmatched detections spawn new tracks, tracks missing for more than \texttt{max\_age=15} frames are pruned, and each confirmed track ($\text{hits} \ge 3$) reports the majority-vote class across its observation history.
 
-\subsection{Config-Driven Virtual-Line Counter (\texttt{F4})}
-\texttt{LineCounter} (\texttt{src/counting/line\_counter.py}) reads line endpoints $p_1, p_2$ and direction labels from \texttt{configs/default.yaml}. For each confirmed track, it tracks the bottom-center ground contact point $\mathbf{b}_t = ((x_1+x_2)/2, y_2)$ and tests segment intersection between $(\mathbf{b}_{t-1}, \mathbf{b}_t)$ and $(p_1, p_2)$ via 2D cross-product orientation. A \texttt{counted\_ids} set guarantees each track ID is counted at most once, preventing double counting from bounding-box jitter near the line.
+\subsection{Virtual-Line Counter}
+\texttt{LineCounter} (\texttt{src/counting/line\_counter.py}) reads line endpoints $p_1, p_2$ and direction labels from \texttt{configs/default.yaml}. For each confirmed track, it monitors the bottom-center contact point $\mathbf{b}_k = ((x_1+x_2)/2, y_2)$ and tests segment intersection between $(\mathbf{b}_{k-1}, \mathbf{b}_k)$ and $(p_1, p_2)$ using 2D cross-product orientation signs. Direction is assigned from the sign of $(p_2 - p_1) \times (\mathbf{b}_k - p_1)$, and a \texttt{counted\_ids} set prevents duplicate counts if a bounding box oscillates across the line.
 
-\subsection{Geometric Calibration and Speed Estimation (\texttt{F5})}
-\texttt{CameraCalibrator} maps image coordinates to ground-plane meters via either a $3\times 3$ homography matrix or a scalar \texttt{pixels\_per\_meter} factor. \texttt{SpeedEstimator} computes instantaneous ground displacement speed $v_t = 3.6 \cdot \|\mathbf{g}_t - \mathbf{g}_{t-1}\|_2 / \Delta t$ (km/h) for $\Delta t > 10^{-6}\text{ s}$ and applies a moving-average window ($w=5$) after a minimum track length (\texttt{min\_track\_frames=3}).
+\subsection{Geometric Calibration and Speed Estimation}
+\texttt{CameraCalibrator} projects image points to ground-plane meters using either a $3\times 3$ homography matrix or a scalar \texttt{pixels\_per\_meter} ($\text{ppm}$) scale. \texttt{SpeedEstimator} computes instantaneous speed:
+\begin{equation}
+v_k = 3.6 \cdot \frac{\|\mathbf{g}_k - \mathbf{g}_{k-1}\|_2}{t_k - t_{k-1}} \quad [\text{km/h}],
+\end{equation}
+for $t_k - t_{k-1} > 10^{-6}~\text{s}$, and smooths velocity over a sliding window ($w=5$) once a track reaches \texttt{min\_track\_frames=3}.
 
-\subsection{System Architecture, Reproducibility, and Live Viva Demo (\texttt{C10}, \texttt{C11})}
-To guarantee full reproducibility (\texttt{C10}), the codebase is structured as a modular Python package (\texttt{src/}) with pinned dependencies (\texttt{requirements.txt}), deterministic seeding (\texttt{seed=42}), and zero hard-coded paths or thresholds; all parameters reside in \texttt{configs/default.yaml}. Table~\ref{tab:architecture} summarizes each module and its corresponding requirement. An automated \texttt{pytest} suite (\texttt{21/21} passing tests) validates configuration loading, SHA-256 split verification, MOG2 and YOLO detection wrappers, Kalman/Hungarian tracking, virtual-line crossing logic, speed estimation, UA-DETRAC XML/CSV parsing, and end-to-end synthetic video processing. For the 15-minute live viva demonstration (\texttt{C11}), both a CLI entrypoint (\texttt{scripts/demo\_cli.py} with \texttt{--line x1,y1,x2,y2} and \texttt{--pixels-per-meter} overrides) and an interactive Streamlit web application (\texttt{app.py}) are provided to immediately re-run analytics on unseen sequences without modifying source code.
+\subsection{Software Architecture and Reproducibility}
+All parameters reside in \texttt{configs/default.yaml} with pinned dependencies in \texttt{requirements.txt} and deterministic seeding (\texttt{seed=42}). Table~\ref{tab:architecture} maps each module to its responsibility. A 21-test \texttt{pytest} suite verifies configuration validation, SHA-256 split integrity, MOG2/YOLO wrappers, SORT association, virtual-line counting, speed estimation, UA-DETRAC XML/CSV parsing, and synthetic end-to-end video execution. Both a CLI tool (\texttt{scripts/demo\_cli.py} with \texttt{--line} and \texttt{--pixels-per-meter} flags) and a Streamlit application (\texttt{app.py}) support live configuration changes without code edits.
 
 \begin{table}[t]
 \centering
-\caption{Modular Pipeline Architecture and Requirement Mapping}
+\caption{Modular Pipeline Architecture}
 \label{tab:architecture}
-\begin{tabular}{p{2.7cm}p{4.9cm}}
+\begin{tabular}{p{2.75cm}p{4.85cm}}
 \toprule
-Module / Script & Responsibility \& Requirement \\
+Module / Script & Responsibility \\
 \midrule
-\texttt{src/config.py} & YAML schema validation, deterministic seeding (\texttt{C10}) \\
-\texttt{src/data/splits.py} & Stratified 80/10/10 splits \& SHA-256 manifests (\texttt{C4}) \\
-\texttt{src/detectors/} & \texttt{MOG2Detector} (\texttt{F1}) \& \texttt{YOLODetector} (\texttt{F2}) \\
-\texttt{src/tracking/tracker.py} & Kalman/Hungarian SORT + majority-vote class (\texttt{F3}) \\
-\texttt{src/counting/line\_counter.py} & Virtual-line intersection \& no-double-counting (\texttt{F4}) \\
-\texttt{src/speed/} & \texttt{CameraCalibrator} \& \texttt{SpeedEstimator} (\texttt{F5}) \\
-\texttt{src/pipeline.py} & Video overlay, \texttt{tracks.csv}, count chart (\texttt{F6}) \\
-\texttt{scripts/eval\_benchmarks.py} & UA-DETRAC MOTA, IDF1, ID switches, count acc. (\texttt{A2}, \texttt{A3}) \\
-\texttt{app.py}, \texttt{demo\_cli.py} & Streamlit UI \& CLI with live line overrides (\texttt{C11}) \\
+\texttt{src/config.py} & YAML schema validation and deterministic seeding \\
+\texttt{src/data/splits.py} & Stratified 80/10/10 splits and SHA-256 manifests \\
+\texttt{src/detectors/} & \texttt{MOG2Detector} baseline and \texttt{YOLODetector} wrapper \\
+\texttt{src/tracking/tracker.py} & Kalman/Hungarian SORT with majority-vote class \\
+\texttt{src/counting/line\_counter.py} & Oriented virtual-line counter with single-count guard \\
+\texttt{src/speed/} & \texttt{CameraCalibrator} and smoothed \texttt{SpeedEstimator} \\
+\texttt{src/pipeline.py} & Video overlay, \texttt{tracks.csv}, and count chart export \\
+\texttt{scripts/eval\_benchmarks.py} & UA-DETRAC MOTA, IDF1, ID switches, counting accuracy \\
+\texttt{app.py}, \texttt{demo\_cli.py} & Streamlit UI and CLI for live demonstration \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \section{Experimental Results}
 
-\subsection{Dhaka-AI Detection Performance (\texttt{A1})}
-Table~\ref{tab:dhaka_ai} reports the test-split evaluation (277 images, 1,794 instances). Overall \textbf{mAP@0.5 is 0.444} (\texttt{0.4436}) and \textbf{mAP@0.5:0.95 is 0.306} (\texttt{0.3060}), with precision 0.623 and recall 0.420. High-frequency Dhaka classes substantially exceed the 0.45 threshold: \textit{car} (0.7647), \textit{three wheelers (CNG)} (0.7583), \textit{bus} (0.7221), \textit{truck} (0.6968), \textit{motorbike} (0.6895), \textit{rickshaw} (0.6827), \textit{pickup} (0.4809), and \textit{suv} (0.4542).
+\subsection{Dhaka-AI Detection}
+Table~\ref{tab:dhaka_ai} summarizes YOLO11n test-split performance (277 images, 1,794 instances). The model achieves \textbf{0.4436 mAP@0.5} and \textbf{0.3060 mAP@0.5:0.95} overall, with precision 0.623 and recall 0.420. High-frequency Dhaka classes substantially exceed 0.45 AP@0.5: \textit{car} (0.7647), \textit{three wheelers (CNG)} (0.7583), \textit{bus} (0.7221), \textit{truck} (0.6968), \textit{motorbike} (0.6895), \textit{rickshaw} (0.6827), \textit{pickup} (0.4809), and \textit{suv} (0.4542). Lower scores occur primarily on classes with fewer than 10 test instances (e.g., \textit{ambulance}, \textit{policecar}, \textit{scooter}).
 
 \begin{table}[t]
 \centering
@@ -162,8 +164,8 @@ ID & Class Name & Test Inst. & AP@0.5 \\
 \end{tabular}
 \end{table}
 
-\subsection{UA-DETRAC Tracking and Counting (\texttt{A2}, \texttt{A3}, \texttt{C5})}
-Table~\ref{tab:ua_detrac} compares the classical MOG2 baseline against YOLO11n + SORT across 10 UA-DETRAC test sequences. YOLO11n + SORT achieves \textbf{IDF1 = 0.6970}, exceeding the $\ge 0.55$ acceptance criterion, and improves counting accuracy by +21.12 percentage points over MOG2.
+\subsection{UA-DETRAC Tracking and Counting}
+Table~\ref{tab:ua_detrac} compares MOG2 against YOLO11n + SORT across 10 UA-DETRAC test sequences. YOLO11n + SORT reaches \textbf{0.6970 IDF1} (above the 0.55 target) and improves counting accuracy by 21.12 percentage points over MOG2.
 
 \begin{table}[t]
 \centering
@@ -179,10 +181,10 @@ YOLO11n + SORT & \textbf{0.4638} & \textbf{0.6970} & 1,546 & \textbf{74.89\%} \\
 \end{tabular}
 \end{table}
 
-\textbf{Gap Analysis (\texttt{C8}):} While IDF1 (0.6970) exceeds the 0.55 target, MOTA (0.4638 vs. 0.50) and counting accuracy (74.89\% vs. 90\%) fall slightly short for two reasons: (1) a single global horizontal line ($y=300$) was used across all 10 diverse camera viewpoints rather than per-sequence lines, and (2) IoU-only SORT association without ByteTrack's low-confidence second-stage matching generates ID switches under heavy occlusion.
+\textbf{Gap Analysis:} MOTA (0.4638 vs. 0.50) and counting accuracy (74.89\% vs. 90\%) remain below target for two reasons: (1) a single horizontal virtual line ($y=300$) was applied across 10 heterogeneous camera angles rather than per-sequence lines, and (2) IoU-only SORT association lacks ByteTrack's second-stage low-confidence matching under dense occlusion.
 
-\subsection{VS13 Speed Estimation (\texttt{A4})}
-Calibrated strictly on 21 \texttt{CitroenC4Picasso} training videos (zero test leakage), we evaluated 11 unseen \texttt{Peugeot208} test videos. Car-length calibration ($4.428\text{ m} \Rightarrow \text{ppm}=182.13$) produced $\text{MAE}=39.21\text{ km/h}$, while tuning $\text{ppm}=38.95$ on \texttt{CitroenC4Picasso} training speeds yielded $\text{MAE}=30.55\text{ km/h}$ with strong monotonic rank correlation. Table~\ref{tab:vs13} details per-video predictions for the first 10 unseen \texttt{Peugeot208} test runs.
+\subsection{VS13 Speed Estimation}
+Calibrated strictly on 21 \texttt{CitroenC4Picasso} training videos, we evaluated 11 unseen \texttt{Peugeot208} test videos. Car-length calibration ($4.428~\text{m} \Rightarrow \text{ppm}=182.13$) yielded $\text{MAE}=39.21~\text{km/h}$, whereas tuning $\text{ppm}=38.95$ on \texttt{CitroenC4Picasso} training speeds reduced error to $\text{MAE}=30.55~\text{km/h}$ with monotonic rank ordering (Table~\ref{tab:vs13}).
 
 \begin{table}[t]
 \centering
@@ -201,10 +203,10 @@ True & Pred & $|$Err$|$ & True & Pred & $|$Err$|$ \\
 \end{tabular}
 \end{table}
 
-\textbf{Gap Analysis (\texttt{C8}):} The gap to $\text{MAE} \le 8\text{ km/h}$ arises because VS13 sequences are recorded at oblique viewing angles with differing camera-to-road distances across vehicle sessions, so a single scalar $\text{ppm}$ cannot generalize without per-camera homography or per-vehicle pass-by length scaling.
+\textbf{Gap Analysis:} The error relative to $\le 8~\text{km/h}$ stems from varying camera-to-road distances and oblique foreshortening across VS13 recording sessions, which cannot be captured by a single scalar $\text{ppm}$ transferred across sessions without per-camera homography.
 
-\subsection{End-to-End Latency and Throughput (\texttt{A5}, \texttt{C9})}
-Table~\ref{tab:latency} reports mean and 95th-percentile frame latency over $\ge 100$ warm-up-excluded runs at $960 \times 540$. Both Colab Tesla T4 (103.37 FPS) and the 13th Gen Intel Core i3-1315U laptop CPU (23.28 FPS) exceed the 15 FPS real-time target.
+\subsection{Latency and Throughput}
+Table~\ref{tab:latency} reports mean and 95th-percentile frame latency over $\ge 100$ warm-up-excluded runs at $960 \times 540$. Both the Colab Tesla T4 GPU (103.37~FPS) and the Intel Core i3-1315U laptop CPU (23.28~FPS) exceed the 15~FPS real-time requirement.
 
 \begin{table}[t]
 \centering
@@ -221,8 +223,8 @@ MOG2    & Intel Core i3-1315U CPU & 7.16  & 7.77  & \textbf{139.62} \\
 \end{tabular}
 \end{table}
 
-\section{Ablation Study (\texttt{C6})}
-Table~\ref{tab:ablations} summarizes ablations on 250 frames of \texttt{detrac\_61\_MVI\_39031}. MOG2 emits 5 crossing events due to fragmented foreground contours, whereas YOLO11n produces 4 stable crossings regardless of speed-smoothing window ($w=1$ vs. $w=5$), confirming that temporal smoothing stabilizes velocity estimates without altering crossing counts.
+\section{Ablation Study}
+Table~\ref{tab:ablations} reports ablations on 250 frames of \texttt{detrac\_61\_MVI\_39031}. MOG2 produces 5 crossing events due to split contour blobs, whereas YOLO11n yields 4 consistent crossings across both smoothing windows ($w=1$ and $w=5$), confirming that velocity smoothing does not perturb crossing counts.
 
 \begin{table}[t]
 \centering
@@ -239,13 +241,13 @@ YOLO11n (smoothing $w=5$) & \texttt{yolo} & 4 & 250 \\
 \end{tabular}
 \end{table}
 
-\section{Error Analysis (\texttt{C7})}
-Ten failure-case frames were exported via \texttt{scripts/collect\_failures.py} into \texttt{runs/failures/occlusion/} and are shown in Fig.~\ref{fig:failures_a} and Fig.~\ref{fig:failures_b}. Grouping all 10 cases reveals four dominant error modes:
+\section{Error Analysis}
+Ten failure-case frames were exported via \texttt{scripts/collect\_failures.py} into \texttt{runs/failures/occlusion/} (Figs.~\ref{fig:failures_a} and~\ref{fig:failures_b}). Grouping these cases identifies four recurring failure modes and corresponding remedies:
 \begin{enumerate}
-    \item \textbf{Dense-Queue Occlusion:} Overlapping vehicles merge or drop during partial occlusion. \textit{Proposed fix:} Add ByteTrack's low-confidence second-stage association.
-    \item \textbf{ID Switches at Intersections:} Tracks crossing paths swap IDs under IoU-only matching. \textit{Proposed fix:} Incorporate lightweight appearance (Re-ID) cosine embeddings.
-    \item \textbf{Long-Tail Rare Classes:} Classes with $<10$ Dhaka-AI test instances (e.g., \textit{ambulance}, \textit{scooter}) suffer low AP. \textit{Proposed fix:} Apply class-balanced oversampling and copy-paste augmentation.
-    \item \textbf{Bounding-Box Speed Jitter:} Small frame-to-frame box edge fluctuations amplify $\Delta x / \Delta t$ under single-scalar calibration. \textit{Proposed fix:} Estimate 4-point planar homography from lane markings.
+    \item \textbf{Dense-Queue Occlusion:} Partially occluded vehicles drop below the detection confidence threshold. \textit{Remedy:} Integrate ByteTrack's second-stage low-confidence association.
+    \item \textbf{Intersection ID Switches:} Crossing trajectories swap identities under pure IoU matching. \textit{Remedy:} Add lightweight appearance (Re-ID) cosine embeddings.
+    \item \textbf{Long-Tail Rare Classes:} Categories with $<10$ Dhaka-AI test samples (e.g., \textit{ambulance}, \textit{scooter}) exhibit low AP. \textit{Remedy:} Apply class-balanced sampling and copy-paste augmentation.
+    \item \textbf{Bounding-Box Speed Jitter:} Minor frame-to-frame box jitter amplifies $\Delta x / \Delta t$ under scalar calibration. \textit{Remedy:} Calibrate a 4-point planar homography per camera from lane markings.
 \end{enumerate}
 
 \begin{figure*}[t]
@@ -256,7 +258,7 @@ Ten failure-case frames were exported via \texttt{scripts/collect\_failures.py} 
 \includegraphics[width=0.48\textwidth]{../runs/failures/occlusion/frame_00012.png}\\[4pt]
 \includegraphics[width=0.48\textwidth]{../runs/failures/occlusion/frame_00013.png}\hfill
 \includegraphics[width=0.48\textwidth]{../runs/failures/occlusion/frame_00024.png}
-\caption{Failure-case frames 1--6 from \texttt{MVI\_39031} (\texttt{frame\_00000}, \texttt{00001}, \texttt{00009}, \texttt{00012}, \texttt{00013}, \texttt{00024}) showing dense-traffic occlusion and missed associations.}
+\caption{Failure-case frames 1--6 from \texttt{MVI\_39031} (\texttt{frame\_00000}, \texttt{00001}, \texttt{00009}, \texttt{00012}, \texttt{00013}, \texttt{00024}) illustrating dense-traffic occlusion and missed associations.}
 \label{fig:failures_a}
 \end{figure*}
 
@@ -266,45 +268,45 @@ Ten failure-case frames were exported via \texttt{scripts/collect\_failures.py} 
 \includegraphics[width=0.48\textwidth]{../runs/failures/occlusion/frame_00031.png}\\[4pt]
 \includegraphics[width=0.48\textwidth]{../runs/failures/occlusion/frame_00034.png}\hfill
 \includegraphics[width=0.48\textwidth]{../runs/failures/occlusion/frame_00035.png}
-\caption{Failure-case frames 7--10 from \texttt{MVI\_39031} (\texttt{frame\_00025}, \texttt{00031}, \texttt{00034}, \texttt{00035}) showing track fragmentation and scale/occlusion drops.}
+\caption{Failure-case frames 7--10 from \texttt{MVI\_39031} (\texttt{frame\_00025}, \texttt{00031}, \texttt{00034}, \texttt{00035}) illustrating track fragmentation and scale/occlusion drops.}
 \label{fig:failures_b}
 \end{figure*}
 
 \section{Ethics, Licences, and Limitations}
-All datasets are used strictly for non-commercial academic evaluation under their respective licences (\texttt{C2}, \texttt{C14}), and no raw dataset images or videos are redistributed in our public GitHub repository. All unit tests (\texttt{21/21} passing via \texttt{pytest -v}), split SHA-256 hashes, and CLI/Streamlit viva tools (\texttt{C10}, \texttt{C11}) are publicly reproducible. Key limitations include low recall on rare Dhaka-AI classes ($<10$ instances) and planar/per-camera calibration assumptions for monocular speed estimation.
+All datasets are used solely for non-commercial academic evaluation under their respective licences, and no raw dataset media are redistributed in the public repository. Primary limitations are low recall on rare Dhaka-AI classes with $<10$ test instances and the assumption of planar road geometry when transferring scalar calibration across camera setups.
 
 \section{Conclusion}
-We presented a complete, reproducible mixed-traffic analytics system for vehicle detection, tracking, counting, and speed estimation. Fine-tuned YOLO11n achieves strong accuracy on major Dhaka vehicle classes while running at 103.37 FPS on a T4 GPU and 23.28 FPS on an Intel i3 laptop CPU, and outperforms the classical MOG2 baseline across UA-DETRAC tracking and counting benchmarks.
+We presented an end-to-end mixed-traffic analytics system for vehicle detection, tracking, counting, and speed estimation. Fine-tuned YOLO11n reaches 0.7647 AP@0.5 on cars and 0.6827--0.7583 AP@0.5 on regional rickshaw and CNG classes while running at 103.37~FPS on a Tesla T4 GPU and 23.28~FPS on an Intel i3 laptop CPU, outperforming classical MOG2 across UA-DETRAC tracking and counting benchmarks.
 
 \appendices
-\section{AI-Usage Log (\texttt{C13})}
-Table~\ref{tab:ai_log} documents all tasks delegated to coding agents, issues encountered, and team verification steps.
+\section{AI-Usage Log}
+Table~\ref{tab:ai_log} records tasks delegated to coding agents, issues encountered, and manual verification steps per course policy.
 
 \begin{table}[h]
 \centering
-\caption{AI-Usage and Verification Log (\texttt{C13})}
+\caption{AI-Usage and Verification Log}
 \label{tab:ai_log}
 \begin{tabular}{p{1.8cm}p{2.3cm}p{3.4cm}}
 \toprule
 Component & Issue / Failure & Verified / Fixed By Team \\
 \midrule
 Config \& Splits & \texttt{.gitignore} matched \texttt{src/data/} & Scoped to \texttt{/data/}; verified \texttt{test\_splits.py} \\
-CLI Scripts & \texttt{ModuleNotFoundError} when run directly & Added repo-root \texttt{sys.path} guard; 21/21 \texttt{pytest} pass \\
-Dhaka-AI XMLs & \texttt{231.xml} invalid; 2 zero-size XMLs & Quarantined \texttt{231.xml}; repaired dims from images \\
-UA-DETRAC & HF used \texttt{annotations.csv} & Added CSV parser + unit test; ran 10 sequences \\
+CLI Scripts & \texttt{ModuleNotFoundError} on direct run & Added repo-root \texttt{sys.path} guard; 21/21 \texttt{pytest} pass \\
+Dhaka-AI XMLs & \texttt{231.xml} invalid; 2 zero-size XMLs & Quarantined \texttt{231.xml}; restored image dims \\
+UA-DETRAC & HF used \texttt{annotations.csv} & Added CSV parser + test; ran 10 sequences \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{thebibliography}{8}
-\bibitem{redmon2016yolo} J. Redmon, S. Divvala, R. Girshick, and A. Farhadi, ``You Only Look Once: Unified, Real-Time Object Detection,'' in \textit{Proc. IEEE CVPR}, 2016, pp. 779--788.
+\bibitem{redmon2016yolo} J. Redmon, S. Divvala, R. Girshick, and A. Farhadi, ``You Only Look Once: Unified, Real-Time Object Detection,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2016, pp. 779--788.
 \bibitem{jocher2023ultralytics} G. Jocher, A. Chaurasia, and J. Qiu, ``Ultralytics YOLO,'' 2023--2024. [Online]. Available: \url{https://github.com/ultralytics/ultralytics}
-\bibitem{bewley2016sort} A. Bewley, Z. Ge, L. Ott, F. Ramos, and B. Upcroft, ``Simple Online and Realtime Tracking,'' in \textit{Proc. IEEE ICIP}, 2016, pp. 3464--3468.
-\bibitem{zhang2022bytetrack} Y. Zhang et al., ``ByteTrack: Multi-Object Tracking by Associating Every Detection Box,'' in \textit{Proc. ECCV}, 2022, pp. 1--21.
-\bibitem{zivkovic2004improved} Z. Zivkovic, ``Improved Adaptive Gaussian Mixture Model for Background Subtraction,'' in \textit{Proc. IEEE ICPR}, 2004, pp. 28--31.
+\bibitem{bewley2016sort} A. Bewley, Z. Ge, L. Ott, F. Ramos, and B. Upcroft, ``Simple Online and Realtime Tracking,'' in \textit{Proc. IEEE Int. Conf. Image Process. (ICIP)}, 2016, pp. 3464--3468.
+\bibitem{zhang2022bytetrack} Y. Zhang \textit{et al.}, ``ByteTrack: Multi-Object Tracking by Associating Every Detection Box,'' in \textit{Proc. Eur. Conf. Comput. Vis. (ECCV)}, 2022, pp. 1--21.
+\bibitem{zivkovic2004improved} Z. Zivkovic, ``Improved Adaptive Gaussian Mixture Model for Background Subtraction,'' in \textit{Proc. Int. Conf. Pattern Recognit. (ICPR)}, 2004, pp. 28--31.
 \bibitem{dhakaai2020} Dhaka-AI Traffic Detection Challenge 2020 Dataset, Kaggle. [Online]. Available: \url{https://www.kaggle.com/datasets/rifat963/dhakaai-dhaka-based-traffic-detection-dataset}
-\bibitem{wen2020uadetrac} L. Wen et al., ``UA-DETRAC: A New Benchmark and Protocol for Multi-Object Detection and Tracking,'' \textit{Computer Vision and Image Understanding}, vol. 193, 2020.
-\bibitem{djukanovic2022vs13} S. Djukanovic, N. Bulatovic, and I. Milas Cavor, ``A Dataset for Audio-Video Based Vehicle Speed Estimation (VS13),'' in \textit{Proc. TELFOR}, 2022.
+\bibitem{wen2020uadetrac} L. Wen \textit{et al.}, ``UA-DETRAC: A New Benchmark and Protocol for Multi-Object Detection and Tracking,'' \textit{Comput. Vis. Image Understanding}, vol. 193, Art. no. 102907, 2020.
+\bibitem{djukanovic2022vs13} S. Djukanovic, N. Bulatovic, and I. Milas Cavor, ``A Dataset for Audio-Video Based Vehicle Speed Estimation (VS13),'' in \textit{Proc. Telecommun. Forum (TELFOR)}, 2022, pp. 1--4.
 \end{thebibliography}
 
 \end{document}
