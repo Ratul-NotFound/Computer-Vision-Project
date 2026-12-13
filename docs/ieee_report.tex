@@ -9,18 +9,21 @@
 \usepackage{url}
 \usepackage[hidelinks]{hyperref}
 
-\renewcommand{\arraystretch}{1.12}
+\renewcommand{\arraystretch}{1.08}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 
 \begin{document}
 
 \title{Mixed-Traffic Analytics for South Asian Roads: Regional Vehicle Detection, Multi-Object Tracking, Virtual-Line Counting, and Monocular Speed Estimation}
 
-\author{Mahmud~Hasan%
-\thanks{M.~Hasan (Student ID: 0242310005101298, Section 64\_D) is with the Department of Computer Science and Engineering, Daffodil International University, Dhaka, Bangladesh. This manuscript reports the CSE437 Computer Vision project completed in Fall 2026.}}
+\author{Mahmud~Hasan~Ratul,~\IEEEmembership{ID:~0242310005101298,~Section~64\_D}%
+\thanks{Mahmud~Hasan~Ratul (Student ID: 0242310005101298, Section 64\_D) is with the Department of Computer Science and Engineering, Daffodil International University, Dhaka, Bangladesh. This manuscript reports the CSE437 Computer Vision project completed in Fall 2026.}}
 
 \markboth{CSE437 Computer Vision --- IEEE Journal Format Manuscript, Fall 2026}%
-{Hasan: Mixed-Traffic Analytics for South Asian Roads}
+{Ratul: Mixed-Traffic Analytics for South Asian Roads}
 
 \maketitle
 
@@ -329,22 +332,22 @@ Ten failure-case frames (\texttt{frame\_00000.png} through \texttt{frame\_00035.
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.32\textwidth]{../runs/failures/occlusion/frame_00000.png}\hfill
-\includegraphics[width=0.32\textwidth]{../runs/failures/occlusion/frame_00001.png}\hfill
-\includegraphics[width=0.32\textwidth]{../runs/failures/occlusion/frame_00009.png}\\[4pt]
-\includegraphics[width=0.32\textwidth]{../runs/failures/occlusion/frame_00012.png}\hfill
-\includegraphics[width=0.32\textwidth]{../runs/failures/occlusion/frame_00013.png}\hfill
-\includegraphics[width=0.32\textwidth]{../runs/failures/occlusion/frame_00024.png}
+\includegraphics[width=0.31\textwidth]{../runs/failures/occlusion/frame_00000.png}\hfill
+\includegraphics[width=0.31\textwidth]{../runs/failures/occlusion/frame_00001.png}\hfill
+\includegraphics[width=0.31\textwidth]{../runs/failures/occlusion/frame_00009.png}\\[3pt]
+\includegraphics[width=0.31\textwidth]{../runs/failures/occlusion/frame_00012.png}\hfill
+\includegraphics[width=0.31\textwidth]{../runs/failures/occlusion/frame_00013.png}\hfill
+\includegraphics[width=0.31\textwidth]{../runs/failures/occlusion/frame_00024.png}
 \caption{Qualitative error analysis (failure cases 1--6 from \texttt{MVI\_39031}: \texttt{frame\_00000}, \texttt{00001}, \texttt{00009}, \texttt{00012}, \texttt{00013}, and \texttt{00024}). Tightly queued vehicles near the upper corridor experience partial occlusion and missed track confirmation.}
 \label{fig:failures_a}
 \end{figure*}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.39\textwidth]{../runs/failures/occlusion/frame_00025.png}\hspace{0.02\textwidth}%
-\includegraphics[width=0.39\textwidth]{../runs/failures/occlusion/frame_00031.png}\\[3pt]
-\includegraphics[width=0.39\textwidth]{../runs/failures/occlusion/frame_00034.png}\hspace{0.02\textwidth}%
-\includegraphics[width=0.39\textwidth]{../runs/failures/occlusion/frame_00035.png}
+\includegraphics[width=0.24\textwidth]{../runs/failures/occlusion/frame_00025.png}\hfill
+\includegraphics[width=0.24\textwidth]{../runs/failures/occlusion/frame_00031.png}\hfill
+\includegraphics[width=0.24\textwidth]{../runs/failures/occlusion/frame_00034.png}\hfill
+\includegraphics[width=0.24\textwidth]{../runs/failures/occlusion/frame_00035.png}
 \caption{Qualitative error analysis (failure cases 7--10 from \texttt{MVI\_39031}: \texttt{frame\_00025}, \texttt{00031}, \texttt{00034}, and \texttt{00035}). Scale reduction in the far field and lateral vehicle overlap lead to track fragmentation and transient ID switches.}
 \label{fig:failures_b}
 \end{figure*}
@@ -396,7 +399,7 @@ VS13 Eval & Cross-session foreshortening bias & Kept zero-leakage split; documen
 \bibitem{djukanovic2022vs13} S.~Djukanovic, N.~Bulatovic, and I.~Milas~Cavor, ``A dataset for audio-video based vehicle speed estimation,'' in \textit{Proc. 30th Telecommun. Forum (TELFOR)}, Belgrade, Serbia, Nov. 2022, pp.~1--4.
 \end{thebibliography}
 
-\begin{IEEEbiographynophoto}{Mahmud Hasan}
+\begin{IEEEbiographynophoto}{Mahmud Hasan Ratul}
 is an undergraduate student in the Department of Computer Science and Engineering (Section 64\_D, Student ID: 0242310005101298) at Daffodil International University, Dhaka, Bangladesh. His academic interests include computer vision, real-time object detection, and intelligent transportation systems.
 \end{IEEEbiographynophoto}
 
