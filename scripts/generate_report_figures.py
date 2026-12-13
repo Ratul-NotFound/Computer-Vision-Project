@@ -73,7 +73,15 @@ def plot_dhaka_ai_ap() -> None:
     ax.set_axisbelow(True)
 
     for bar, v in zip(bars, vals):
-        ax.text(v + 0.012, bar.get_y() + bar.get_height() / 2, f"{v:.3f}", va="center", fontsize=6.8)
+        ax.text(
+            v + 0.014,
+            bar.get_y() + bar.get_height() / 2,
+            f"{v:.3f}",
+            va="center",
+            fontsize=6.8,
+            bbox=dict(facecolor="white", edgecolor="none", pad=0.4, alpha=0.88),
+            zorder=5,
+        )
 
     ax.legend(loc="lower right", frameon=True, framealpha=0.92, edgecolor="#cccccc")
     fig.tight_layout(pad=0.4)
