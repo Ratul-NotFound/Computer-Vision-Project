@@ -1,0 +1,76 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+
+\title{Mixed-Traffic Analytics: Vehicle Detection, Counting, and Speed Estimation for Dhaka Roads}
+
+\author{\IEEEauthorblockN{Mahmud Hasan (ID: 0242310005101298)}
+\IEEEauthorblockA{Department of Computer Science and Engineering, Section 64\_D\\
+Daffodil International University, Fall 2026}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Automated traffic analytics in South Asian cities is challenging due to heterogeneous vehicle classes (rickshaws, auto-rickshaws, human haulers, buses) and dense occlusion. We present a modular, config-driven pipeline combining a fine-tuned YOLO11n detector on Dhaka-AI, a classical MOG2 background-subtraction baseline, a Kalman/Hungarian SORT tracker with majority-vote class assignment, a virtual-line counter, and a geometric speed estimator. Evaluated on the Dhaka-AI test split, YOLO11n achieves 0.444 overall mAP@0.5 (0.765 car, 0.758 CNG, 0.722 bus, 0.683 rickshaw) in 0.444 GPU-hours and runs at 103.37 FPS on a Colab Tesla T4 GPU (23.28 FPS on an Intel Core i3-1315U CPU).
+\end{abstract}
+
+\section{Problem and Industry Context}
+City corporations, traffic police, and toll operators require per-class vehicle counts and speed estimates for signal timing and enforcement. Standard COCO-pretrained detectors lack South Asian classes such as rickshaws and CNG three-wheelers, and dense mixed traffic introduces severe occlusion and scale variation.
+
+\section{Related Work}
+Modern real-time traffic analytics builds on one-stage detectors (YOLO family \cite{redmon2016yolo, jocher2023ultralytics}), tracking-by-detection with Kalman filtering and Hungarian assignment (SORT \cite{bewley2016sort}, ByteTrack \cite{zhang2022bytetrack}), and regional benchmarks including Dhaka-AI \cite{dhakaai2020}, UA-DETRAC \cite{wen2020uadetrac}, and VS13 \cite{djukanovic2022vs13}. Classical background subtraction (MOG2 \cite{zivkovic2004improved}) remains a lightweight baseline for fixed cameras.
+
+\section{Datasets and Protocol}
+All experiments use public datasets only (`C2`):
+\begin{itemize}
+  \item \textbf{Dhaka-AI (2020):} 2,742 labelled images across 21 classes, split 80/10/10 stratified by class (2,193 train / 272 val / 277 test) with committed SHA-256 manifests (`C4`). One malformed file (\texttt{231.xml}) was quarantined and two zero-dimension XML headers (\texttt{Pias (359/360).xml}) were repaired from image dimensions.
+  \item \textbf{UA-DETRAC:} Official train/test fixed-camera sequences with annotated ignore regions (`>= 10` test sequences).
+  \item \textbf{VS13:} 400 full-HD videos of 13 cars at 30--105 km/h using the authors' unseen-vehicle split.
+\end{itemize}
+
+\section{Method}
+Our pipeline (\texttt{src/pipeline.py}) comprises: (1) a classical MOG2 + morphology + contour baseline (\texttt{F1}); (2) a YOLO11n detector fine-tuned on Dhaka-AI (\texttt{F2}); (3) a Kalman/Hungarian SORT tracker with ignore-region filtering and majority-vote class smoothing (\texttt{F3}); (4) a config-driven segment-intersection virtual-line counter with a no-double-counting guard (\texttt{F4}); and (5) a ground-plane speed estimator (\texttt{F5}) with moving-average smoothing in km/h.
+
+\section{Results}
+\subsection{Dhaka-AI Detection (A1)}
+Trained for 30 epochs on a Tesla T4 GPU in 0.444 GPU-hours, YOLO11n achieves \textbf{0.444 mAP@0.5} (0.306 mAP@0.5:0.95) across all 21 classes on the 277-image test split, with strong performance on major classes: car (0.7647), CNG three-wheeler (0.7583), bus (0.7221), truck (0.6968), motorbike (0.6895), and rickshaw (0.6827).
+
+\subsection{Throughput and Latency (A5, C9)}
+Measured over $\ge 100$ runs at $960 \times 540$ after warm-up:
+\begin{table}[h]
+\centering
+\caption{End-to-End Frame Latency and Throughput ($960 \times 540$)}
+\begin{tabular}{llrrr}
+\toprule
+Mode & Hardware & Mean (ms) & P95 (ms) & FPS \\
+\midrule
+YOLO11n & Colab Tesla T4 GPU & 9.67 & 10.52 & \textbf{103.37} \\
+YOLO11n & Intel Core i3-1315U CPU & 42.95 & 46.60 & \textbf{23.28} \\
+MOG2    & Intel Core i3-1315U CPU & 7.16  & 7.77  & \textbf{139.62} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{UA-DETRAC Tracking, Counting \& VS13 Speed (A2--A4)}
+\textit{[Run \texttt{scripts/eval\_benchmarks.py} on $\ge 10$ UA-DETRAC test sequences and VS13 test split to populate MOTA, IDF1, ID switches, counting accuracy, and VS13 MAE.]}
+
+\section{Ablations and Error Analysis (C6, C7)}
+Ablations compare MOG2 vs. YOLO11n, majority-vote class smoothing, and speed window sizes (\texttt{scripts/run\_ablations.py}). Failure cases exported via \texttt{scripts/collect\_failures.py} are grouped by occlusion, ID switches, rare classes (e.g., ambulance/scooter with 2--3 test instances), and bounding-box speed jitter.
+
+\section{Ethics, Licences, and Limitations}
+No dataset media are redistributed in the public repository (`C14`). Rare classes in Dhaka-AI ($<10$ test instances) limit overall unweighted mAP, and single-camera speed estimation assumes planar road calibration.
+
+\begin{thebibliography}{9}
+\bibitem{redmon2016yolo} J. Redmon et al., ``You Only Look Once: Unified, Real-Time Object Detection,'' CVPR, 2016.
+\bibitem{jocher2023ultralytics} G. Jocher et al., ``Ultralytics YOLO,'' 2023--2024.
+\bibitem{bewley2016sort} A. Bewley et al., ``Simple Online and Realtime Tracking,'' ICIP, 2016.
+\bibitem{zhang2022bytetrack} Y. Zhang et al., ``ByteTrack: Multi-Object Tracking by Associating Every Detection Box,'' ECCV, 2022.
+\bibitem{dhakaai2020} Dhaka-AI Traffic Detection Challenge Dataset, Kaggle, 2020.
+\bibitem{wen2020uadetrac} L. Wen et al., ``UA-DETRAC: A New Benchmark and Protocol for Multi-Object Detection and Tracking,'' CVIU, 2020.
+\bibitem{djukanovic2022vs13} S. Djukanovic et al., ``A Dataset for Audio-Video Based Vehicle Speed Estimation (VS13),'' TELFOR, 2022.
+\bibitem{zivkovic2004improved} Z. Zivkovic, ``Improved Adaptive Gaussian Mixture Model for Background Subtraction,'' ICPR, 2004.
+\end{thebibliography}
+
+\end{document}
