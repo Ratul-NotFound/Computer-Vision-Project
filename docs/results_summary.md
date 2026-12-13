@@ -48,3 +48,20 @@ Evaluated across 10 official test sequences (`detrac_61_MVI_39031` through `detr
 | `yolo` (`yolo11n` + SORT) | 10 | **0.4638** | **0.6970** | 1,546 | **74.89%** |
 
 - **Gap analysis (`C8`):** `IDF1 = 0.697` exceeds the `0.55` target. `MOTA = 0.464` (vs. `0.50`) and counting accuracy `74.89%` (vs. `90%`) are slightly below target because (1) a single fixed horizontal counting line (`y=300`) was applied across all 10 diverse camera viewpoints instead of per-camera lines, and (2) `yolo11n` without vehicle-only class filtering or ByteTrack low-confidence association incurs extra false positives/ID switches in dense traffic.
+
+## 4. VS13 Speed Estimation (`A4`, `F5`)
+Calibrated strictly on `CitroenC4Picasso` training videos (zero test leakage):
+- **Car-length calibration (`4.428 m`, `ppm = 182.13`):** `MAE = 39.21 km/h` across 11 unseen `Peugeot208` test videos.
+- **Train-speed-tuned scalar (`21` `CitroenC4Picasso` videos, `ppm = 38.95`):** `MAE = 30.55 km/h` across 11 unseen `Peugeot208` test videos (strong monotonic correlation: `34 → 63.8`, `37 → 67.8`, `60 → 97.5`, `71 → 122.0 km/h`).
+- **Gap analysis (`C8`):** Scalar `pixels_per_meter` tuned on one car/session does not transfer across different camera-to-road distances and oblique viewing angles in VS13 without per-camera homography or per-vehicle length scaling at the pass-by frame.
+
+## 5. Ablations (`C6`) & Error Analysis (`C7`)
+Ran `scripts/run_ablations.py` on 250 frames of `detrac_61_MVI_39031`:
+
+| Variant | Mode | Events | Frames |
+| :--- | :--- | ---: | ---: |
+| MOG2 baseline | `mog2` | 5 | 250 |
+| YOLO (`smoothing=1`) | `yolo` | 4 | 250 |
+| YOLO (`smoothing=5`) | `yolo` | 4 | 250 |
+
+Exported 10 failure-case frames (`frame_00000.png`–`frame_00035.png`) to `runs/failures/occlusion/`.
