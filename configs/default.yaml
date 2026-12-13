@@ -1,0 +1,39 @@
+seed: 42
+
+paths:
+  data_root: data
+  splits_dir: data/splits
+  weights_path: weights/best.pt
+  output_dir: runs/output
+
+detector:
+  model_name: yolo11n.pt
+  conf_threshold: 0.25
+  iou_threshold: 0.45
+  imgsz: 640
+  epochs: 50
+  batch: 16
+  device: cpu
+  mog2_history: 500
+  mog2_var_threshold: 16.0
+  mog2_min_area: 400
+  mog2_kernel_size: 5
+
+tracker:
+  max_age: 15
+  min_hits: 3
+  iou_threshold: 0.3
+
+counting_line:
+  p1: [0, 300]
+  p2: [960, 300]
+  direction_labels: ["in", "out"]
+
+calibration:
+  pixels_per_meter: 12.0
+  fps: 25.0
+  homography: null
+
+speed:
+  smoothing_window: 5
+  min_track_frames: 3

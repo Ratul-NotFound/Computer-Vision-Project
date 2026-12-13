@@ -1,0 +1,17 @@
+# Datasets & outputs (C14: never commit dataset images/videos)
+data/
+runs/
+weights/
+*.pt
+*.onnx
+*.mp4
+*.avi
+*.mkv
+
+# Python / caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.superpowers/
